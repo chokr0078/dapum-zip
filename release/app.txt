@@ -1,0 +1,11 @@
+id = DapumZip
+name = 다품집
+repo = chokr0078/dapum-zip
+date = 2026-12-28
+built = dapumzip.exe
+file = DapumZip.exe
+file = 7zz.exe engine/7zz.exe
+file = 7-Zip-License.txt engine/7-Zip-License.txt
+file = LICENSE.txt
+file = THIRD-PARTY.txt
+file = README.txt 읽어 주세요.md
