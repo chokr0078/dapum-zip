@@ -3,9 +3,10 @@
 //! 연 파일은 작업 폴더에 꺼내 두고, 저장되면 먼저 「고친 사본」 폴더에 사본을 남긴다.
 //! 압축에는 그 사본을 넣는다. 압축에 넣지 못하더라도 사본은 남는다.
 //!
-//! 작업 폴더의 모양: `작업\<시각>-<번호>\lock` 과, 연 파일마다 `<n>\f\이름`·`<n>\base`.
+//! 작업 폴더의 모양(영어 화면이면 `work`): `작업\<시각>-<번호>\lock` 과, 연 파일마다 `<n>\f\이름`·`<n>\base`.
 //! `base` 는 마지막으로 사본을 남긴 내용이다. 둘이 다르면 아직 지키지 못한 내용이 있다는 뜻이다.
 
+use crate::lang::t;
 use dapumzip_core::util::{free_name, long, stamp_text};
 use dapumzip_core::{At, Res};
 use std::fs::{self, File};
@@ -21,12 +22,25 @@ pub fn data_dir() -> PathBuf {
         .unwrap_or_else(|| std::env::temp_dir().join("DapumZip"))
 }
 
+/// 한국어와 영어의 폴더 이름. 영어 윈도에는 한글 경로를 읽지 못하는 옛 프로그램이 있어 폴더 이름도 다르게 둔다.
+const COPIES: [&str; 2] = ["고친 사본", "Edited copies"];
+const WORK: [&str; 2] = ["작업", "work"];
+
+/// 먼저 만든 폴더가 있으면 언어를 바꾼 뒤에도 그 폴더를 계속 쓴다.
+pub fn copies_name() -> &'static str {
+    let now = t(COPIES[0], COPIES[1]);
+    if data_dir().join(now).exists() {
+        return now;
+    }
+    COPIES.into_iter().find(|n| data_dir().join(n).exists()).unwrap_or(now)
+}
+
 pub fn copies_dir() -> PathBuf {
-    data_dir().join("고친 사본")
+    data_dir().join(copies_name())
 }
 
 fn work_dir() -> PathBuf {
-    data_dir().join("작업")
+    data_dir().join(t(WORK[0], WORK[1]))
 }
 
 /// 이 창이 쓰는 작업 폴더. `lock` 을 잡고 있는 동안에는 다른 창이 치우지 않는다.
@@ -143,7 +157,7 @@ impl Opened {
         }
         set_writable(&copy);
         if !self.kept_original {
-            let old = free_name(&copies.join(format!("{head} (고치기 전) {name}")));
+            let old = free_name(&copies.join(format!("{head} ({}) {name}", t("고치기 전", "before editing"))));
             fs::copy(&self.base, &old).at(&old)?;
             self.kept_original = true;
         }
@@ -204,8 +218,9 @@ fn clean(dir: &Path) {
 /// 지난번에 지키지 못하고 끝난 파일을 「고친 사본」으로 옮겨 담고 그 목록을 돌려준다.
 pub fn recover() -> Vec<PathBuf> {
     let mut saved = Vec::new();
-    let Ok(rd) = fs::read_dir(long(&work_dir())) else { return saved };
-    for dir in rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
+    // 언어를 바꾸기 전에 남은 것도 살린다.
+    let all = WORK.iter().filter_map(|n| fs::read_dir(long(&data_dir().join(n))).ok()).flatten();
+    for dir in all.flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
         let lock = dir.join("lock");
         if lock.exists() && File::options().write(true).share_mode(0).open(&lock).is_err() {
             continue; // 다른 창이 쓰는 중
@@ -220,7 +235,7 @@ pub fn recover() -> Vec<PathBuf> {
                 let _ = fs::create_dir_all(&copies);
                 let name = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 let when = fs::metadata(&f).and_then(|m| m.modified()).unwrap_or_else(|_| SystemTime::now());
-                let to = free_name(&copies.join(format!("{} (되살림) {name}", stamp_text(when))));
+                let to = free_name(&copies.join(format!("{} ({}) {name}", stamp_text(when), t("되살림", "recovered"))));
                 if fs::copy(&f, &to).is_ok() {
                     // 옮긴 것은 지운다. 그대로 두면 켤 때마다 또 옮긴다. 아직 열려 있으면 다음에 다시 살핀다.
                     if File::options().read(true).share_mode(0).open(&f).is_ok() {

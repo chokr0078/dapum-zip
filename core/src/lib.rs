@@ -5,11 +5,13 @@ pub mod crypt;
 pub mod edit;
 pub mod engine;
 pub mod extract;
+pub mod lang;
 pub mod names;
 pub mod read;
 pub mod util;
 pub mod write;
 
+use lang::t;
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -38,20 +40,20 @@ impl fmt::Display for Error {
         match self {
             Error::Io(p, e) => {
                 let why = match e.raw_os_error() {
-                    Some(32) | Some(33) => "다른 프로그램이 쓰고 있습니다".to_string(),
-                    Some(112) => "디스크에 남은 공간이 부족합니다".to_string(),
-                    Some(5) => "접근할 권한이 없습니다".to_string(),
+                    Some(32) | Some(33) => t("다른 프로그램이 쓰고 있습니다", "in use by another program").to_string(),
+                    Some(112) => t("디스크에 남은 공간이 부족합니다", "not enough disk space").to_string(),
+                    Some(5) => t("접근할 권한이 없습니다", "access denied").to_string(),
                     _ => e.to_string(),
                 };
                 write!(f, "{}: {}", p.display(), why)
             }
-            Error::Bad(s) => write!(f, "압축 파일에 문제가 있습니다: {s}"),
-            Error::NeedPassword => write!(f, "암호가 필요합니다"),
-            Error::WrongPassword => write!(f, "암호가 맞지 않습니다"),
-            Error::Cancelled => write!(f, "취소했습니다"),
-            Error::Unsupported(s) => write!(f, "지원하지 않습니다: {s}"),
-            Error::Exists(p) => write!(f, "이미 있습니다: {}", p.display()),
-            Error::MissingVolume(p) => write!(f, "분할 압축의 조각이 없습니다: {}", p.display()),
+            Error::Bad(s) => write!(f, "{}: {s}", t("압축 파일에 문제가 있습니다", "There is a problem with the archive")),
+            Error::NeedPassword => f.write_str(t("암호가 필요합니다", "A password is required")),
+            Error::WrongPassword => f.write_str(t("암호가 맞지 않습니다", "Wrong password")),
+            Error::Cancelled => f.write_str(t("취소했습니다", "Cancelled")),
+            Error::Unsupported(s) => write!(f, "{}: {s}", t("지원하지 않습니다", "Not supported")),
+            Error::Exists(p) => write!(f, "{}: {}", t("이미 있습니다", "Already exists"), p.display()),
+            Error::MissingVolume(p) => write!(f, "{}: {}", t("분할 압축의 조각이 없습니다", "A part of the split archive is missing"), p.display()),
         }
     }
 }

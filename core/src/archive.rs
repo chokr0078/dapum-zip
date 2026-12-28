@@ -1,5 +1,6 @@
 //! 형식에 상관없이 압축 하나를 다루는 겉면. 창과 메뉴는 이것만 쓴다.
 
+use crate::lang::t;
 use crate::engine::{self, Other};
 use crate::extract::{self, Report};
 use crate::read::{main_volume, Zip};
@@ -65,7 +66,7 @@ impl Archive {
     pub fn why_read_only(&self) -> Option<&'static str> {
         match &self.kind {
             Kind::Zip(z) => edit::why_not(z),
-            _ => Some("zip 이 아닌 압축은 풀기만 됩니다"),
+            _ => Some(t("zip 이 아닌 압축은 풀기만 됩니다", "only zip archives can be edited")),
         }
     }
 
@@ -73,13 +74,13 @@ impl Archive {
         match &self.kind {
             Kind::Zip(z) => extract::extract_zip(z, opt, prog),
             Kind::Other(o) => engine::extract(o, &self.items, opt, prog),
-            Kind::Closed => Err(Error::Bad("압축이 닫혀 있습니다".into())),
+            Kind::Closed => Err(Error::Bad(t("압축이 닫혀 있습니다", "The archive is closed").into())),
         }
     }
 
     /// 파일 하나만 `dir` 에 꺼내고 그 경로를 돌려준다.
     pub fn take_out(&self, index: usize, dir: &Path, password: Option<&str>, prog: &Progress) -> Res<PathBuf> {
-        let item = self.items.get(index).ok_or_else(|| Error::Bad("없는 항목입니다".into()))?;
+        let item = self.items.get(index).ok_or_else(|| Error::Bad(t("없는 항목입니다", "No such item").into()))?;
         let (parent, name) = item.name.rsplit_once('/').unwrap_or(("", &item.name));
         let mut opt = extract::Options::to(dir);
         opt.password = password.map(str::to_owned);
@@ -87,9 +88,9 @@ impl Archive {
         opt.strip = parent.to_string();
         let report = self.extract(&opt, prog)?;
         if report.files != 1 {
-            return Err(Error::Bad(report.problems.into_iter().next().unwrap_or_else(|| "꺼내지 못했습니다".into())));
+            return Err(Error::Bad(report.problems.into_iter().next().unwrap_or_else(|| t("꺼내지 못했습니다", "Could not extract it").into())));
         }
-        let safe = crate::names::safe_path(name).ok_or_else(|| Error::Bad("이름이 이상합니다".into()))?;
+        let safe = crate::names::safe_path(name).ok_or_else(|| Error::Bad(t("이름이 이상합니다", "Invalid name").into()))?;
         Ok(dir.join(safe))
     }
 
@@ -141,7 +142,7 @@ pub fn folder_name(path: &Path) -> String {
     }
     let s = s.trim_end_matches([' ', '.']);
     if s.is_empty() || s == name {
-        format!("{name} 풀기")
+        crate::tf!("{name} 풀기", "{name} extracted")
     } else {
         s.to_string()
     }

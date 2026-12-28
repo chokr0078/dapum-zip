@@ -6,6 +6,7 @@
 - **풀기** — zip, 7z, rar, tar, gz, bz2, xz, zst, lzh, iso, cab, arj
 - **압축 안의 파일 고치기** — 목록에서 두 번 눌러 열고 저장하면 압축에 다시 들어갑니다. 저장할 때마다 사본을, 처음 고칠 때는 고치기 전 것까지 따로 남깁니다.
 - 옛 프로그램이 만든 압축의 깨진 한글 이름과 맥에서 풀어진 한글 이름을 바로잡습니다.
+- 윈도 화면 언어가 한국어면 한국어로, 아니면 영어로 나옵니다. 「⋯」 메뉴에서 「English」나 「한국어」를 눌러 직접 고를 수도 있습니다.
 - 모든 코어를 쓰고, 이미 압축된 파일(그림·영상·hwpx)은 다시 압축하지 않습니다.
 
 ## 쓰는 법
@@ -19,7 +20,7 @@
 | 압축 파일 | 여기에 풀기 · 폴더로 풀기 |
 | 파일·폴더 | zip으로 압축 · 나눠서·암호로 압축… |
 
-고친 사본은 `%LOCALAPPDATA%\DapumZip\고친 사본` 에 있습니다. 저절로 지우지 않습니다.
+고친 사본은 `%LOCALAPPDATA%\DapumZip\고친 사본`(영어 화면이면 `Edited copies`)에 있습니다. 저절로 지우지 않습니다.
 
 ## 정보와 새 버전
 
@@ -30,6 +31,16 @@
 - zip 은 암호를 걸어도 파일 이름이 보입니다.
 - 나눠진 zip 과 zip 이 아닌 압축은 고칠 수 없습니다. 그 안의 파일을 고치면 사본만 남습니다.
 - 탐색기로 끌어서 꺼내기는 아직 없습니다.
+
+## 백신이 경고할 때
+
+백신에 따라 이 프로그램을 악성이라고 경고하거나 막을 수 있습니다. **잘못된 경고(오탐)입니다.** 바이러스나 정보를 빼내는 기능은 없습니다.
+
+- 개인이 만든 새 프로그램이라 받은 사람이 적고, 만든 곳을 증명하는 유료 전자 서명이 없습니다. 백신은 이런 파일을 기계 학습으로 의심하곤 합니다. 경고 이름에 붙는 `!ml`이나 `ml.score`가 짐작했다는 표시입니다.
+- 소스 코드를 모두 공개하니 무엇을 하는 프로그램인지 누구나 확인할 수 있습니다.
+- 이 저장소의 Releases 와 연장통에서 받은 파일에만 해당하는 말입니다. 다른 곳에서 받았다면 지우고 다시 받으세요. 백신은 끄지 마세요.
+
+**Antivirus warnings** — Some antivirus software may call this program malicious or block it. **This is a false alarm.** It contains no virus and nothing that steals your information. It is a new program by one person, so few people have downloaded it, and it has no paid digital signature to prove who made it. Antivirus software often suspects such files through machine learning. Names with `!ml` or `ml.score` mean the result is a guess. All of the source code is public, so anyone can check what the program does. This applies only to files from this repository's Releases page or the Yeonjangtong site. Please keep your antivirus on.
 
 ## 직접 만들기
 
@@ -44,4 +55,4 @@ python -X utf8 tools/make_dist.py
 
 ## 라이선스
 
-다품집은 MIT 라이선스입니다. 실행 파일에 들어간 공개 부품의 라이선스는 `THIRD-PARTY.txt` 에 있습니다. zip 이 아닌 형식은 함께 든 7-Zip(`engine\7zz.exe`, LGPL 과 unRAR 제한)이 풉니다. 7-Zip 의 소스와 자세한 조건은 <https://www.7-zip.org> 와 `engine\7-Zip-License.txt` 에 있습니다.
+다품집은 MIT 라이선스입니다. 실행 파일에 들어간 공개 부품의 라이선스는 `THIRD-PARTY.txt` 에 있습니다. zip 이 아닌 형식은 함께 든 7-Zip(`engine\7zz.exe`, LGPL 과 unRAR 제한)이 풉니다. 7-Zip 26.06 의 소스를 고치지 않고 빌드한 것이며, 소스는 <https://github.com/ip7z/7zip/releases/tag/26.06> 에서 받을 수 있습니다. 라이선스 전문은 `engine\7-Zip-License.txt` 에 있습니다.

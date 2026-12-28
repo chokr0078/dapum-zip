@@ -2,7 +2,8 @@
 //!
 //! 모두 지금 사용자의 것(HKCU)에만 적으므로 관리자 권한이 필요 없고, 해제하면 적은 것만 지운다.
 
-use crate::ui;
+use crate::lang::t;
+use crate::{tf, ui};
 use dapumzip_core::util::wide;
 use std::cell::RefCell;
 use std::ffi::OsString;
@@ -16,7 +17,10 @@ use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-const CLASSES: &str = r"Software\Classes";
+/// 시험할 때는 `DAPUMZIP_REG` 로 준 키 아래에만 적는다.
+fn root() -> String {
+    std::env::var("DAPUMZIP_REG").unwrap_or_else(|_| "Software".into())
+}
 const PROG: &str = "DapumZip.Archive";
 const EXTS: [&str; 17] = [
     "zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "tzst", "lzh", "iso", "cab", "arj", "z01",
@@ -37,9 +41,11 @@ struct Plan {
 }
 
 fn plan(exe: &str) -> Plan {
+    let root = root();
+    let classes = format!(r"{root}\Classes");
     let mut p = Plan { values: Vec::new(), trees: Vec::new(), singles: Vec::new() };
     let mut verb = |place: String, n: u32, label: &str, arg: &str| {
-        let key = format!(r"{CLASSES}\{place}\shell\DapumZip.{n}");
+        let key = format!(r"{classes}\{place}\shell\DapumZip.{n}");
         for (name, data) in [("", label.to_string()), ("Icon", format!("\"{exe}\",0")), ("MultiSelectModel", "Player".into())] {
             p.values.push(Value { key: key.clone(), name, data });
         }
@@ -47,30 +53,31 @@ fn plan(exe: &str) -> Plan {
         p.trees.push(key);
     };
     for e in EXTS {
-        verb(format!(r"SystemFileAssociations\.{e}"), 1, "여기에 풀기", "/here");
-        verb(format!(r"SystemFileAssociations\.{e}"), 2, "폴더로 풀기", "/folder");
+        verb(format!(r"SystemFileAssociations\.{e}"), 1, t("여기에 풀기", "Extract here"), "/here");
+        verb(format!(r"SystemFileAssociations\.{e}"), 2, t("폴더로 풀기", "Extract to folder"), "/folder");
     }
     for place in ["*", "Directory"] {
-        verb(place.into(), 3, "zip으로 압축", "/zip");
-        verb(place.into(), 4, "나눠서·암호로 압축…", "/options");
+        verb(place.into(), 3, t("zip으로 압축", "Compress to zip"), "/zip");
+        verb(place.into(), 4, t("나눠서·암호로 압축…", "Compress with split or password…"), "/options");
     }
-    let prog = format!(r"{CLASSES}\{PROG}");
-    let cap = r"Software\DapumZip\Capabilities";
+    let prog = format!(r"{classes}\{PROG}");
+    let cap = format!(r"{root}\DapumZip\Capabilities");
+    let apps = format!(r"{root}\RegisteredApplications");
     let mut add = |key: String, name: &'static str, data: String| p.values.push(Value { key, name, data });
-    add(prog.clone(), "", "압축 파일".into());
+    add(prog.clone(), "", t("압축 파일", "Archive").into());
     add(format!(r"{prog}\DefaultIcon"), "", format!("\"{exe}\",1"));
     add(format!(r"{prog}\shell\open\command"), "", format!("\"{exe}\" \"%1\""));
-    add(cap.into(), "ApplicationName", "다품집".into());
-    add(cap.into(), "ApplicationDescription", "광고 없는 압축 프로그램".into());
-    add(r"Software\RegisteredApplications".into(), "DapumZip", cap.into());
-    p.singles.push((r"Software\RegisteredApplications".into(), "DapumZip"));
+    add(cap.clone(), "ApplicationName", t("다품집", "DapumZip").into());
+    add(cap.clone(), "ApplicationDescription", t("광고 없는 압축 프로그램", "Archive tool with no ads").into());
+    add(apps.clone(), "DapumZip", cap.clone());
+    p.singles.push((apps, "DapumZip"));
     for e in EXTS {
-        let open = format!(r"{CLASSES}\.{e}\OpenWithProgids");
+        let open = format!(r"{classes}\.{e}\OpenWithProgids");
         add(open.clone(), PROG, String::new());
         p.singles.push((open, PROG));
     }
     p.trees.push(prog);
-    p.trees.push(r"Software\DapumZip".into());
+    p.trees.push(format!(r"{root}\DapumZip"));
     // 확장자마다의 이름은 값 이름이 되므로 따로 만든다.
     for (e, dot) in EXTS.iter().zip(DOTTED) {
         debug_assert_eq!(&dot[1..], *e);
@@ -88,7 +95,7 @@ fn exe() -> String {
 }
 
 pub fn registered() -> bool {
-    let key = wide(format!(r"{CLASSES}\*\shell\DapumZip.3\command"));
+    let key = wide(format!(r"{}\Classes\*\shell\DapumZip.3\command", root()));
     let mut b = [0u16; 1024];
     let mut n = 2048u32;
     let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), null(), RRF_RT_REG_SZ, null_mut(), b.as_mut_ptr() as _, &mut n) };
@@ -104,7 +111,7 @@ pub fn register() -> Result<(), String> {
         };
         if r != 0 {
             unregister();
-            return Err(format!("메뉴를 적지 못했습니다: {}", std::io::Error::from_raw_os_error(r as i32)));
+            return Err(tf!("메뉴를 적지 못했습니다: {}", "Could not register the menu: {}", std::io::Error::from_raw_os_error(r as i32)));
         }
     }
     refresh();
@@ -231,5 +238,15 @@ mod tests {
         }
         // 남의 키를 통째로 지우는 일이 없어야 한다.
         assert!(p.trees.iter().all(|t| t.rsplit('\\').next().unwrap().starts_with("DapumZip")));
+    }
+
+    /// `APPKIT_LANG=en cargo test` 로도 돌린다.
+    #[test]
+    fn menu_follows_language() {
+        let hangul = |s: &str| s.chars().any(|c| ('가'..='힣').contains(&c));
+        let p = plan(r"C:\app\DapumZip.exe");
+        let labels: Vec<&str> = p.values.iter().filter(|v| (v.key.contains(r"\shell\DapumZip.") && !v.key.ends_with("command") || v.key.contains("Capabilities")) && (v.name.is_empty() || v.name.starts_with("Application"))).map(|v| &v.data[..]).collect();
+        assert_eq!(labels.len(), EXTS.len() * 2 + 4 + 2);
+        assert!(labels.iter().all(|s| hangul(s) != crate::lang::english()), "{labels:?}");
     }
 }

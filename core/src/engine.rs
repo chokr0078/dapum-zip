@@ -2,6 +2,7 @@
 //!
 //! 암호는 명령줄에 적으면 다른 프로그램이 볼 수 있으므로 표준 입력으로 넘긴다.
 
+use crate::lang::t;
 use crate::extract::{self, Placer, Report};
 use crate::names::{nfc, safe_path};
 use crate::util::{self, long};
@@ -60,7 +61,7 @@ fn program() -> Res<PathBuf> {
     tries
         .into_iter()
         .find(|p| p.is_file())
-        .ok_or_else(|| Error::Unsupported("7-Zip 엔진(engine\\7zz.exe)이 없어 이 형식을 열 수 없습니다".into()))
+        .ok_or_else(|| Error::Unsupported(t("7-Zip 엔진(engine\\7zz.exe)이 없어 이 형식을 열 수 없습니다", "This format needs the 7-Zip engine (engine\\7zz.exe), which is missing").into()))
 }
 
 fn start(args: &[&std::ffi::OsStr], password: Option<&str>) -> Res<Child> {
@@ -91,12 +92,12 @@ fn explain(err: &str, asked: bool, had: bool) -> Error {
         return if had { Error::WrongPassword } else { Error::NeedPassword };
     }
     if err.contains("Cannot open the file as") || err.contains("Can not open the file as") || err.contains("Cannot open file as") {
-        return Error::Bad("열 수 없는 형식이거나 망가진 파일입니다".into());
+        return Error::Bad(t("열 수 없는 형식이거나 망가진 파일입니다", "The format is not supported or the file is damaged").into());
     }
     if err.contains("Missing volume") || err.contains("Unexpected end of archive") {
-        return Error::Bad("끝까지 들어 있지 않습니다. 덜 받았거나 조각이 빠졌습니다".into());
+        return Error::Bad(t("끝까지 들어 있지 않습니다. 덜 받았거나 조각이 빠졌습니다", "The file is incomplete. The download may have stopped early, or a part is missing").into());
     }
-    let line = err.lines().map(str::trim).rfind(|l| l.starts_with("ERROR")).unwrap_or("알 수 없는 오류");
+    let line = err.lines().map(str::trim).rfind(|l| l.starts_with("ERROR")).unwrap_or(t("알 수 없는 오류", "Unknown error"));
     Error::Bad(line.to_string())
 }
 
@@ -297,7 +298,7 @@ fn move_all(from: &Path, name: &str, opt: &extract::Options, placer: &mut Placer
         let Some(rel) = safe_path(extract::relative(&full, &opt.strip)) else { continue };
         let kind = e.file_type().at(&e.path())?;
         if kind.is_symlink() {
-            report.problems.push(format!("{full}: 다른 곳을 가리키는 링크라서 풀지 않았습니다"));
+            report.problems.push(crate::tf!("{full}: 다른 곳을 가리키는 링크라서 풀지 않았습니다", "{full}: skipped, a link to another place"));
         } else if kind.is_dir() {
             // 고른 폴더 자신은 만들지 않고 그 안의 것만 놓는다.
             if !(opt.strip == full || opt.strip.starts_with(&format!("{full}/"))) {
@@ -310,7 +311,7 @@ fn move_all(from: &Path, name: &str, opt: &extract::Options, placer: &mut Placer
                     fs::rename(e.path(), &p.path).at(&p.path)?;
                     report.files += 1;
                 }
-                None => report.problems.push(format!("{full}: 이미 있어서 건너뛰었습니다")),
+                None => report.problems.push(crate::tf!("{full}: 이미 있어서 건너뛰었습니다", "{full}: skipped, already exists")),
             }
         }
     }

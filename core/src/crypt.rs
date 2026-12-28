@@ -1,5 +1,6 @@
 //! zip 암호 — 만들 때는 AES-256(WinZip AE-2)만 쓰고, 풀 때는 AES 와 옛 방식(ZipCrypto)을 모두 읽는다.
 
+use crate::lang::t;
 use crate::{Error, Res};
 use aes::cipher::{KeyIvInit, StreamCipher};
 use hmac::{Hmac, Mac};
@@ -37,15 +38,15 @@ impl Aes {
         let mut iv = [0u8; 16];
         iv[0] = 1;
         let key = &k[..key_len];
-        let bad = |_| Error::Bad("암호 열쇠 길이".into());
+        let bad = |_| Error::Bad(t("암호 열쇠 길이", "password key length").into());
         let stream = match strength {
             1 => Stream::A128(Box::new(Ctr128::new_from_slices(key, &iv).map_err(bad)?)),
             2 => Stream::A192(Box::new(Ctr192::new_from_slices(key, &iv).map_err(bad)?)),
             3 => Stream::A256(Box::new(Ctr256::new_from_slices(key, &iv).map_err(bad)?)),
-            _ => return Err(Error::Bad("알 수 없는 AES 세기".into())),
+            _ => return Err(Error::Bad(t("알 수 없는 AES 세기", "Unknown AES strength").into())),
         };
         let mac = <Hmac<Sha1> as Mac>::new_from_slice(&k[key_len..key_len * 2])
-            .map_err(|_| Error::Bad("암호 열쇠 길이".into()))?;
+            .map_err(|_| Error::Bad(t("암호 열쇠 길이", "password key length").into()))?;
         Ok((Aes { stream, mac }, [k[key_len * 2], k[key_len * 2 + 1]]))
     }
 
@@ -77,7 +78,7 @@ impl Aes {
 
 pub fn random_salt() -> Res<[u8; 16]> {
     let mut s = [0; 16];
-    getrandom::fill(&mut s).map_err(|e| Error::Unsupported(format!("난수를 얻지 못함: {e}")))?;
+    getrandom::fill(&mut s).map_err(|e| Error::Unsupported(crate::tf!("난수를 얻지 못함: {e}", "Could not get random numbers: {e}")))?;
     Ok(s)
 }
 

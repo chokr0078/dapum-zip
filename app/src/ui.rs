@@ -1,5 +1,7 @@
 //! 윈도 기본 창을 어두운 색으로 쓰기 위한 바탕 — 색·글꼴·대화 상자·진행 창·파일 고르기.
 
+use crate::lang::{english, t};
+use crate::tf;
 use dapumzip_core::util::{long, size_text, wide};
 use dapumzip_core::{Error, Progress, Res};
 use std::cell::{Cell, RefCell};
@@ -47,7 +49,7 @@ pub fn instance() -> HINSTANCE {
 
 thread_local! {
     static BRUSHES: RefCell<HashMap<u32, usize>> = RefCell::default();
-    static FONTS: RefCell<HashMap<(u32, i32, bool), usize>> = RefCell::default();
+    static FONTS: RefCell<HashMap<(u32, i32, bool, bool), usize>> = RefCell::default();
 }
 
 pub fn brush(c: COLORREF) -> HBRUSH {
@@ -56,8 +58,8 @@ pub fn brush(c: COLORREF) -> HBRUSH {
 
 pub fn font(dpi: u32, size: i32, bold: bool) -> HFONT {
     FONTS.with_borrow_mut(|m| {
-        *m.entry((dpi, size, bold)).or_insert_with(|| unsafe {
-            let face = wide("맑은 고딕");
+        *m.entry((dpi, size, bold, english())).or_insert_with(|| unsafe {
+            let face = wide(t("맑은 고딕", "Segoe UI"));
             let h = -(size * dpi as i32 / 72);
             CreateFontW(h, 0, 0, 0, if bold { 700 } else { 400 }, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr()) as usize
         })
@@ -345,7 +347,7 @@ impl Dialog {
 
     /// 아래 단추들을 놓고 창을 보인다. 첫째가 기본 단추.
     pub fn show(&mut self, buttons: &[(&str, i32)]) {
-        let widths: Vec<i32> = buttons.iter().map(|(s, _)| (s.chars().count() as i32 * 14 + 32).max(88)).collect();
+        let widths: Vec<i32> = buttons.iter().map(|(s, _)| (s.chars().count() as i32 * if english() { 8 } else { 14 } + 32).max(88)).collect();
         let mut x = self.width - PAD - widths.iter().sum::<i32>() - 8 * (buttons.len() as i32 - 1);
         self.y += 8;
         for (i, ((s, id), w)) in buttons.iter().zip(&widths).enumerate() {
@@ -445,7 +447,7 @@ pub fn ask(owner: HWND, title: &str, text: &str, buttons: &[&str]) -> Option<usi
 }
 
 pub fn tell(owner: HWND, title: &str, text: &str) {
-    ask(owner, title, text, &["확인"]);
+    ask(owner, title, text, &[t("확인", "OK")]);
 }
 
 /// 여러 줄을 알릴 때 — 너무 길면 줄인다.
@@ -455,17 +457,17 @@ pub fn tell_list(owner: HWND, title: &str, head: &str, lines: &[String]) {
         s += &format!("\r\n· {l}");
     }
     if lines.len() > 12 {
-        s += &format!("\r\n… 그 밖에 {}개", lines.len() - 12);
+        s += &tf!("\r\n… 그 밖에 {}개", "\r\n… and {} more", lines.len() - 12);
     }
     tell(owner, title, &s);
 }
 
 pub fn ask_password(owner: HWND, name: &str, wrong: bool) -> Option<String> {
-    let mut d = Dialog::new(owner, "암호", 440);
-    let head = if wrong { "암호가 맞지 않습니다. 다시 넣어 주세요." } else { "암호가 걸린 압축입니다." };
+    let mut d = Dialog::new(owner, t("암호", "Password"), 440);
+    let head = if wrong { t("암호가 맞지 않습니다. 다시 넣어 주세요.", "Wrong password. Please try again.") } else { t("암호가 걸린 압축입니다.", "This archive is protected by a password.") };
     d.text(&format!("{head}\r\n{name}"), false);
-    let e = d.edit("암호", "", true, None);
-    d.show(&[("확인", OK), ("취소", CANCEL)]);
+    let e = d.edit(t("암호", "Password"), "", true, None);
+    d.show(&[(t("확인", "OK"), OK), (t("취소", "Cancel"), CANCEL)]);
     loop {
         match d.wait() {
             OK => {
@@ -522,13 +524,13 @@ fn run_job<T: Send>(owner: HWND, title: &str, quiet: bool, f: impl FnOnce(&Progr
                 let name = d.text(" ", false);
                 let bar = d.bar();
                 let info = d.text(" ", true);
-                d.show(&[("취소", CANCEL)]);
+                d.show(&[(t("취소", "Cancel"), CANCEL)]);
                 view = Some((d, name, bar, info));
             }
             if let Some((d, name, bar, info)) = &view {
                 if d.take() == CANCEL {
                     prog.cancel.store(true, Ordering::Relaxed);
-                    set_text(*info, "멈추는 중입니다…");
+                    set_text(*info, t("멈추는 중입니다…", "Stopping…"));
                 } else if drawn.elapsed() > Duration::from_millis(100) && !prog.cancel.load(Ordering::Relaxed) {
                     drawn = Instant::now();
                     let (done, total) = (prog.done.load(Ordering::Relaxed), prog.total.load(Ordering::Relaxed));
@@ -541,7 +543,7 @@ fn run_job<T: Send>(owner: HWND, title: &str, quiet: bool, f: impl FnOnce(&Progr
                     let t = start.elapsed().as_secs_f64();
                     if t > 2.0 && part > 0.02 {
                         let left = (t / part - t).ceil() as u64;
-                        s += &if left >= 60 { format!("   남은 시간 약 {}분 {}초", left / 60, left % 60) } else { format!("   남은 시간 약 {left}초") };
+                        s += &if left >= 60 { tf!("   남은 시간 약 {}분 {}초", "   about {} min {} s left", left / 60, left % 60) } else { tf!("   남은 시간 약 {left}초", "   about {left} s left") };
                     }
                     set_text(*info, s.trim_start());
                 }
@@ -551,7 +553,7 @@ fn run_job<T: Send>(owner: HWND, title: &str, quiet: bool, f: impl FnOnce(&Progr
             unsafe { PostQuitMessage(code) };
         }
         drop(view);
-        work.join().unwrap_or_else(|_| Err(Error::Bad("프로그램 안에서 오류가 났습니다".into())))
+        work.join().unwrap_or_else(|_| Err(Error::Bad(t("프로그램 안에서 오류가 났습니다", "An error occurred inside the program").into())))
     });
     if !owner.is_null() {
         unsafe { EnableWindow(owner, 1) };
@@ -592,7 +594,7 @@ pub fn pick(owner: HWND, what: Pick, title: &str, start: Option<&Path>) -> Vec<P
         o |= 0x40 | if what == Pick::Folder { 0x20 } else { 0 } | if what == Pick::Archive { 0 } else { 0x200 };
         call!(d, 9, o => u32);
         call!(d, 17, wide(title).as_ptr() => *const u16);
-        let names = [wide("압축 파일"), wide(ARCHIVES), wide("모든 파일"), wide("*.*")];
+        let names = [wide(t("압축 파일", "Archives")), wide(ARCHIVES), wide(t("모든 파일", "All files")), wide("*.*")];
         let spec = [names[0].as_ptr(), names[1].as_ptr(), names[2].as_ptr(), names[3].as_ptr()];
         if what == Pick::Archive {
             call!(d, 4, 2 => u32, spec.as_ptr() => *const *const u16);

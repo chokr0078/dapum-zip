@@ -4,6 +4,7 @@
 //! 조각은 앞 조각에 기대지 않으므로 합치면 보통의 deflate 자료가 되고, 어느 프로그램으로나 풀린다.
 //! 임시 이름으로 다 쓴 뒤에 제 이름을 붙이므로, 도중에 멈춰도 반쪽 zip 이 남지 않는다.
 
+use crate::lang::t;
 use crate::crypt::{self, Aes};
 use crate::util::{self, long};
 use crate::{names, At, Error, Progress, Res};
@@ -90,7 +91,7 @@ fn walk(path: &Path, name: String, out: &mut Vec<Input>, skipped: &mut Vec<Strin
         Err(e) => return skipped.push(Error::Io(path.into(), e).to_string()),
     };
     if meta.file_type().is_symlink() {
-        return skipped.push(format!("{}: 다른 곳을 가리키는 링크라서 뺐습니다", path.display()));
+        return skipped.push(crate::tf!("{}: 다른 곳을 가리키는 링크라서 뺐습니다", "{}: skipped, a link to another place", path.display()));
     }
     let dir = meta.is_dir();
     out.push(Input {
@@ -123,7 +124,7 @@ pub fn create(target: &Path, inputs: &[Input], opt: &Options, prog: &Progress) -
         return Err(Error::Exists(target.into()));
     }
     if opt.split.is_some_and(|s| s < MIN_SPLIT) {
-        return Err(Error::Unsupported("1MB보다 작게 나누기".into()));
+        return Err(Error::Unsupported(t("1MB보다 작게 나누기", "splitting into parts smaller than 1MB").into()));
     }
     let own = long(target);
     let inputs: Vec<&Input> = inputs.iter().filter(|i| i.path != own).collect();
@@ -274,7 +275,7 @@ impl Out {
     fn open_next(&mut self) -> Res<()> {
         self.flush()?;
         if self.vols.len() >= 9999 {
-            return Err(Error::Unsupported("조각이 너무 많습니다. 더 크게 나누세요".into()));
+            return Err(Error::Unsupported(t("조각이 너무 많습니다. 더 크게 나누세요", "Too many parts. Use a larger part size").into()));
         }
         let name = self.target.file_name().unwrap_or_default().to_string_lossy();
         let tmp = self.target.with_file_name(format!(
@@ -509,7 +510,7 @@ fn deflate(level: u32, input: &[u8], last: bool) -> Res<Vec<u8>> {
             let used = c.total_in() as usize;
             let st = c
                 .compress_vec(&input[used..], &mut out, how)
-                .map_err(|e| Error::Bad(format!("압축 오류: {e}")))?;
+                .map_err(|e| Error::Bad(crate::tf!("압축 오류: {e}", "Compression error: {e}")))?;
             let done = if last {
                 st == Status::StreamEnd
             } else {
@@ -645,7 +646,7 @@ impl Writer {
                     let rx = pool.run(move || {
                         read_part(&file, at, len, |raw| {
                             if raw.len() != len {
-                                return Err(Error::Bad(format!("{}: 읽는 동안 파일이 바뀌었습니다", path.display())));
+                                return Err(Error::Bad(crate::tf!("{}: 읽는 동안 파일이 바뀌었습니다", "{}: the file changed while it was being read", path.display())));
                             }
                             let data = if store { raw.to_vec() } else { deflate(level, raw, last)? };
                             Ok(Packed { crc: crc32fast::hash(raw), raw: len as u64, stored: store, data, seal: None })
@@ -672,7 +673,7 @@ impl Writer {
                         // 그사이 커졌는지 보려고 한 바이트 더 읽는다.
                         read_part(&f, 0, len + 1, |raw| {
                             if raw.len() > len {
-                                return Err(Error::Bad(format!("{}: 읽는 동안 파일이 바뀌었습니다", path.display())));
+                                return Err(Error::Bad(crate::tf!("{}: 읽는 동안 파일이 바뀌었습니다", "{}: the file changed while it was being read", path.display())));
                             }
                             let crc = crc32fast::hash(raw);
                             let size = raw.len() as u64;
@@ -702,7 +703,7 @@ impl Writer {
             }
             prog.check()?;
             let Some(step) = queue.pop_front() else { break };
-            let lost = || Error::Bad("작업 스레드가 멈췄습니다".into());
+            let lost = || Error::Bad(t("작업 스레드가 멈췄습니다", "A worker thread stopped").into());
             match step {
                 Step::Skip(why) => skipped.push(why),
                 Step::Dir(i) => {
@@ -817,7 +818,7 @@ impl Writer {
     pub fn finish_unnamed(mut self, comment: &[u8]) -> Res<PathBuf> {
         self.tail(comment)?;
         self.out.flush()?;
-        let v = self.out.vols.pop().ok_or_else(|| Error::Bad("쓴 것이 없습니다".into()))?;
+        let v = self.out.vols.pop().ok_or_else(|| Error::Bad(t("쓴 것이 없습니다", "Nothing was written").into()))?;
         let done = v.file.sync_data().at(&v.tmp);
         drop(v.file);
         if let Err(e) = done {

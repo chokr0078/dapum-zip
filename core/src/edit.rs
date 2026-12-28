@@ -3,6 +3,7 @@
 //! 옛 파일에는 손대지 않고 옆에 새 zip 을 다 쓴 다음, 다시 열어 확인하고 나서 한 번에 바꾼다.
 //! 도중에 꺼지거나 실패해도 옛 압축은 그대로 남는다.
 
+use crate::lang::t;
 use crate::read::Zip;
 use crate::util;
 use crate::write::{Input, Options, Record, Writer};
@@ -15,11 +16,11 @@ use std::path::Path;
 /// 이 zip 을 고칠 수 있는지, 없다면 왜 그런지.
 pub fn why_not(zip: &Zip) -> Option<&'static str> {
     if zip.is_split() {
-        return Some("나눠진 압축은 고칠 수 없습니다");
+        return Some(t("나눠진 압축은 고칠 수 없습니다", "split archives cannot be edited"));
     }
     let mut head = [0u8; 2];
     if zip.read_exact_at(&mut head, 0).is_err() || &head != b"PK" {
-        return Some("실행 파일로 된 압축은 고칠 수 없습니다");
+        return Some(t("실행 파일로 된 압축은 고칠 수 없습니다", "self-extracting archives cannot be edited"));
     }
     None
 }
@@ -46,7 +47,7 @@ pub fn update(path: &Path, remove: &[String], add: &[Input], password: Option<&s
     prog.total.store(bytes, std::sync::atomic::Ordering::Relaxed);
     if let Some(free) = path.parent().and_then(util::free_space) {
         if free < bytes {
-            return Err(Error::Unsupported("새 압축을 쓸 만큼 디스크에 공간이 없습니다".into()));
+            return Err(Error::Unsupported(t("새 압축을 쓸 만큼 디스크에 공간이 없습니다", "Not enough disk space to write the new archive").into()));
         }
     }
 
@@ -82,7 +83,7 @@ pub fn update(path: &Path, remove: &[String], add: &[Input], password: Option<&s
     let refs: Vec<&Input> = add.iter().collect();
     let skipped = w.add(&refs, &opt, prog)?;
     if let Some(s) = skipped.into_iter().next() {
-        return Err(Error::Bad(format!("넣지 못했습니다 — {s}")));
+        return Err(Error::Bad(crate::tf!("넣지 못했습니다 — {s}", "Could not add — {s}")));
     }
     let tmp = w.finish_unnamed(&zip.comment)?;
     let done = verify(&tmp, kept.len() + add.len(), &new, password).and_then(|()| {
@@ -96,10 +97,10 @@ pub fn update(path: &Path, remove: &[String], add: &[Input], password: Option<&s
 }
 
 fn verify(tmp: &Path, count: usize, new: &HashSet<String>, password: Option<&str>) -> Res<()> {
-    let bad = |s: &str| Error::Bad(format!("새 압축을 확인하지 못해 옛 압축을 그대로 두었습니다 — {s}"));
+    let bad = |s: &str| Error::Bad(crate::tf!("새 압축을 확인하지 못해 옛 압축을 그대로 두었습니다 — {s}", "Could not verify the new archive, so the old one was kept — {s}"));
     let zip = Zip::open(tmp).map_err(|e| bad(&e.to_string()))?;
     if zip.entries.len() != count {
-        return Err(bad("파일 수가 다릅니다"));
+        return Err(bad(t("파일 수가 다릅니다", "the number of files differs")));
     }
     let mut buf = vec![0u8; 256 << 10];
     for e in &zip.entries {

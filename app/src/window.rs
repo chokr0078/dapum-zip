@@ -3,9 +3,10 @@
 //! 상태를 빌린 채로 창 함수를 부르면 그 안에서 다시 상태를 빌리게 되므로,
 //! 언제나 필요한 것만 꺼내 놓고 빌린 것을 돌려준 다음 창을 건드린다.
 
+use crate::lang::{self, english, many, t};
 use crate::ops::{self, file_name, plain, Shared};
 use crate::watch::{self, Opened, Session};
-use crate::{about, menu, ui, update};
+use crate::{about, menu, tf, ui, update};
 use dapumzip_core::util::{size_text, time_text, wide};
 use dapumzip_core::{extract, write, Error, Item};
 use std::cell::{Cell, RefCell};
@@ -40,6 +41,7 @@ const ABOUT: i32 = 123;
 const VIEW: i32 = 124;
 const PICK_FILES: i32 = 125;
 const PICK_FOLDER: i32 = 126;
+const LANGUAGE: i32 = 127;
 /// 창이 다 뜬 뒤에 명령줄의 파일을 연다.
 const WM_START: u32 = WM_APP + 1;
 /// 하루 한 번 하는 새 버전 확인이 끝났다.
@@ -192,7 +194,7 @@ pub fn run(start: Vec<PathBuf>) {
         let h = CreateWindowExW(
             0,
             class.as_ptr(),
-            wide("다품집").as_ptr(),
+            wide(t("다품집", "DapumZip")).as_ptr(),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             CW_USEDEFAULT, 0, 860 * d / 96, 560 * d / 96,
             null_mut(),
@@ -221,22 +223,25 @@ pub fn run(start: Vec<PathBuf>) {
     }
 }
 
-const BUTTONS: [(&str, i32, i32); 7] = [
-    ("열기", OPEN, 72),
-    ("새로 압축", NEW, 96),
-    ("모두 풀기", ALL, 96),
-    ("선택한 것 풀기", SOME, 124),
-    ("파일 추가", ADD, 96),
-    ("지우기", REMOVE, 76),
-    ("⋯", MORE, 40),
+/// 한국어, 영어, 번호, 너비.
+const BUTTONS: [(&str, &str, i32, i32); 7] = [
+    ("열기", "Open", OPEN, 72),
+    ("새로 압축", "New archive", NEW, 96),
+    ("모두 풀기", "Extract all", ALL, 96),
+    ("선택한 것 풀기", "Extract selected", SOME, 124),
+    ("파일 추가", "Add files", ADD, 96),
+    ("지우기", "Delete", REMOVE, 76),
+    ("⋯", "⋯", MORE, 40),
 ];
 
+const UP_TEXT: (&str, &str) = ("↑ 위로", "↑ Up");
+
 fn build(h: HWND) {
-    for (t, id, _) in BUTTONS {
-        let b = ui::child(h, "BUTTON", t, WS_TABSTOP, 0, id, [0; 4], 10);
+    for (ko, en, id, _) in BUTTONS {
+        let b = ui::child(h, "BUTTON", t(ko, en), WS_TABSTOP, 0, id, [0; 4], 10);
         ui::theme(b, "DarkMode_Explorer");
     }
-    let b = ui::child(h, "BUTTON", "↑ 위로", WS_TABSTOP, 0, UP, [0; 4], 9);
+    let b = ui::child(h, "BUTTON", t(UP_TEXT.0, UP_TEXT.1), WS_TABSTOP, 0, UP, [0; 4], 9);
     ui::theme(b, "DarkMode_Explorer");
     ui::child(h, "STATIC", "", ui::SS_NOPREFIX | ui::SS_PATHELLIPSIS, 0, PATH, [0; 4], 10);
     ui::child(h, "STATIC", "", ui::SS_NOPREFIX | ui::SS_ENDELLIPSIS, 0, STATUS, [0; 4], 9);
@@ -285,7 +290,7 @@ fn layout(h: HWND) {
             SetWindowPos(item(h, id), null_mut(), x, y, w.max(0), t.max(0), SWP_NOZORDER | SWP_NOACTIVATE);
         };
         let mut x = s(12);
-        for (_, id, w) in BUTTONS {
+        for (_, _, id, w) in BUTTONS {
             if id == ALL {
                 x += s(12);
             }
@@ -311,13 +316,13 @@ fn columns(h: HWND) {
         let s = |v: i32| v * d / 96;
         while SendMessageW(l, LVM_DELETECOLUMN, 0, 0) != 0 {}
         let cols: &[(&str, i32)] = if started {
-            &[("이름", 0), ("크기", 100), ("압축된 크기", 100), ("고친 날짜", 150)]
+            &[(t("이름", "Name"), 0), (t("크기", "Size"), 100), (t("압축된 크기", "Packed size"), 100), (t("고친 날짜", "Modified"), 150)]
         } else {
-            &[("최근에 연 압축", 0), ("위치", 420)]
+            &[(t("최근에 연 압축", "Recent archives"), 0), (t("위치", "Location"), 420)]
         };
         let rest = (r.right - cols.iter().map(|c| s(c.1)).sum::<i32>() - s(18)).max(s(160));
-        for (i, (t, w)) in cols.iter().enumerate() {
-            let mut text = wide(t);
+        for (i, (name, w)) in cols.iter().enumerate() {
+            let mut text = wide(name);
             let c = LVCOLUMNW {
                 mask: LVCF_TEXT | LVCF_WIDTH | LVCF_FMT,
                 fmt: if started && i > 0 { LVCFMT_RIGHT } else { LVCFMT_LEFT },
@@ -343,16 +348,20 @@ fn refresh(h: HWND) {
         let line = if open {
             let files = s.items.iter().filter(|i| !i.dir).count();
             let total: u64 = s.items.iter().map(|i| i.size).sum();
-            let lock = if s.items.iter().any(|i| i.encrypted) { " · 암호 걸림" } else { "" };
+            let lock = if s.items.iter().any(|i| i.encrypted) { t(" · 암호 걸림", " · password protected") } else { "" };
             let why = s.read_only.map(|w| format!(" · {w}")).unwrap_or_default();
-            format!("파일 {files}개 · 푼 크기 {}{lock}{why}", size_text(total))
+            if english() {
+                format!("{} · {} total{lock}{why}", many(files, "file"), size_text(total))
+            } else {
+                format!("파일 {files}개 · 푼 크기 {}{lock}{why}", size_text(total))
+            }
         } else {
-            "압축 파일을 여기에 끌어다 놓으면 열리고, 다른 파일을 놓으면 새로 압축합니다.".into()
+            t("압축 파일을 여기에 끌어다 놓으면 열리고, 다른 파일을 놓으면 새로 압축합니다.", "Drop an archive here to open it, or drop other files to compress them.").into()
         };
         let path = if open {
             if s.folder.is_empty() { file_name(&s.path) } else { format!("{}  ›  {}", file_name(&s.path), s.folder.replace('/', "  ›  ")) }
         } else {
-            "압축 파일을 열거나 새로 만드세요".into()
+            t("압축 파일을 열거나 새로 만드세요", "Open an archive or create a new one").into()
         };
         (s.rows.len(), path, open, open && s.read_only.is_none(), !s.folder.is_empty(), line)
     });
@@ -444,7 +453,7 @@ fn open_archive(h: HWND, path: &Path) {
             });
             refresh(h);
         }
-        Err(e) => ops::failed(h, "열지 못했습니다", &e),
+        Err(e) => ops::failed(h, t("열지 못했습니다", "Could not open"), &e),
     }
 }
 
@@ -484,7 +493,7 @@ fn extract(h: HWND, some: bool) {
         return;
     };
     let n = select.as_ref().map_or(items.len(), HashSet::len);
-    let what = if some { format!("선택한 것 {n}개") } else { file_name(&path) };
+    let what = if some { tf!("선택한 것 {n}개", "Selected items: {n}") } else { file_name(&path) };
     let Some((dest, open)) = ops::ask_dest(h, &path, &what) else { return };
     let mut opt = extract::Options::to(&dest);
     opt.select = select;
@@ -494,7 +503,7 @@ fn extract(h: HWND, some: bool) {
     let ok = ops::extract(h, &a, &items, opt, &mut pw);
     with(|s| s.password = pw);
     if ok {
-        status(h, &format!("{} 에 풀었습니다.", dest.display()));
+        status(h, &tf!("{} 에 풀었습니다.", "Extracted to {}", dest.display()));
         if open {
             ui::open(h, &dest);
         }
@@ -504,13 +513,13 @@ fn extract(h: HWND, some: bool) {
 /// 압축을 고친다. 조용히 할 때는 진행 창을 띄우지 않는다.
 fn update(h: HWND, remove: &[String], add: &[write::Input], quiet: bool) -> Result<(), Error> {
     let Some((a, path, mut pw)) = with(|s| s.archive.clone().map(|a| (a, s.path.clone(), s.password.clone()))) else {
-        return Err(Error::Bad("열린 압축이 없습니다".into()));
+        return Err(Error::Bad(t("열린 압축이 없습니다", "No archive is open").into()));
     };
     let r = ops::with_password(h, &file_name(&path), &mut pw, |pw| {
         let work = |prog: &dapumzip_core::Progress| {
-            a.lock().map_err(|_| Error::Bad("압축을 쓸 수 없습니다".into()))?.update(remove, add, pw, prog)
+            a.lock().map_err(|_| Error::Bad(t("압축을 쓸 수 없습니다", "The archive cannot be used").into()))?.update(remove, add, pw, prog)
         };
-        if quiet { ui::quiet_job(h, work) } else { ui::job(h, "압축에 넣는 중", work) }
+        if quiet { ui::quiet_job(h, work) } else { ui::job(h, t("압축에 넣는 중", "Adding to the archive"), work) }
     });
     with(|s| s.password = pw);
     reload(h);
@@ -530,18 +539,18 @@ fn add_files(h: HWND, files: &[PathBuf]) {
     let old: HashSet<String> = items.iter().filter(|i| !i.dir).map(|i| i.name.to_lowercase()).collect();
     let same = inputs.iter().filter(|i| old.contains(&i.name.to_lowercase())).count();
     if same > 0 {
-        let text = format!("압축 안에 같은 이름의 파일이 {same}개 있습니다. 새 파일로 바꿀까요?");
-        if ui::ask(h, "파일 추가", &text, &["바꾸기", "취소"]) != Some(0) {
+        let text = tf!("압축 안에 같은 이름의 파일이 {same}개 있습니다. 새 파일로 바꿀까요?", "The archive already has files with the same name ({same}). Replace them with the new ones?");
+        if ui::ask(h, t("파일 추가", "Add files"), &text, &[t("바꾸기", "Replace"), t("취소", "Cancel")]) != Some(0) {
             return;
         }
     }
     let n = inputs.iter().filter(|i| !i.dir).count();
     match update(h, &[], &inputs, false) {
-        Ok(()) => status(h, &format!("{n}개를 넣었습니다.")),
-        Err(e) => ops::failed(h, "넣지 못했습니다", &e),
+        Ok(()) => status(h, &tf!("{n}개를 넣었습니다.", "Files added: {n}")),
+        Err(e) => ops::failed(h, t("넣지 못했습니다", "Could not add"), &e),
     }
     if !skipped.is_empty() {
-        ui::tell_list(h, "빠진 파일", "아래는 넣지 못했습니다.", &skipped);
+        ui::tell_list(h, t("빠진 파일", "Skipped files"), t("아래는 넣지 못했습니다.", "These could not be added."), &skipped);
     }
 }
 
@@ -563,12 +572,12 @@ fn remove(h: HWND) {
         return;
     }
     let first = names[0].rsplit('/').next().unwrap_or("");
-    let what = if names.len() == 1 { format!("「{first}」") } else { format!("「{first}」 외 {}개", names.len() - 1) };
-    let text = format!("{what}를 압축에서 지웁니다. 휴지통에는 남지 않습니다.");
-    if ui::ask(h, "지우기", &text, &["지우기", "취소"]) == Some(0) {
+    let what = if names.len() == 1 { tf!("「{first}」", "“{first}”") } else { tf!("「{first}」 외 {}개", "“{first}” and {} more", names.len() - 1) };
+    let text = tf!("{what}를 압축에서 지웁니다. 휴지통에는 남지 않습니다.", "Delete {what} from the archive? It will not go to the Recycle Bin.");
+    if ui::ask(h, t("지우기", "Delete"), &text, &[t("지우기", "Delete"), t("취소", "Cancel")]) == Some(0) {
         match update(h, &names, &[], false) {
-            Ok(()) => status(h, &format!("{}개를 지웠습니다.", names.len())),
-            Err(e) => ops::failed(h, "지우지 못했습니다", &e),
+            Ok(()) => status(h, &tf!("{}개를 지웠습니다.", "Items deleted: {}", names.len())),
+            Err(e) => ops::failed(h, t("지우지 못했습니다", "Could not delete"), &e),
         }
     }
 }
@@ -592,8 +601,8 @@ fn open_inside(h: HWND, index: usize) {
     }
     let short = name.rsplit('/').next().unwrap_or("").to_string();
     if is_program(&short) {
-        let text = format!("「{short}」은 실행하는 파일입니다. 믿을 수 있는 곳에서 받은 것만 여세요.");
-        if ui::ask(h, "실행할까요?", &text, &["취소", "실행"]) != Some(1) {
+        let text = tf!("「{short}」은 실행하는 파일입니다. 믿을 수 있는 곳에서 받은 것만 여세요.", "“{short}” is a program. Open it only if you trust where it came from.");
+        if ui::ask(h, t("실행할까요?", "Run this file?"), &text, &[t("취소", "Cancel"), t("실행", "Run")]) != Some(1) {
             return;
         }
     }
@@ -605,8 +614,8 @@ fn open_inside(h: HWND, index: usize) {
     });
     let result = slot.and_then(|dir| {
         ops::with_password(h, &file_name(&path), &mut pw, |pw| {
-            ui::job(h, "꺼내는 중", |prog| {
-                a.lock().map_err(|_| Error::Bad("압축을 쓸 수 없습니다".into()))?.take_out(index, &dir, pw, prog)
+            ui::job(h, t("꺼내는 중", "Extracting"), |prog| {
+                a.lock().map_err(|_| Error::Bad(t("압축을 쓸 수 없습니다", "The archive cannot be used").into()))?.take_out(index, &dir, pw, prog)
             })
         })
     });
@@ -621,12 +630,12 @@ fn open_inside(h: HWND, index: usize) {
             unsafe { SetTimer(h, 1, 1000, None) };
             launch(h, &f);
             status(h, &if ro {
-                format!("「{short}」을 열었습니다. 저장하면 「고친 사본」 폴더에 남습니다.")
+                tf!("「{short}」을 열었습니다. 저장하면 「{}」 폴더에 남습니다.", "Opened “{short}”. When you save it, a copy is kept in the “{}” folder.", watch::copies_name())
             } else {
-                format!("「{short}」을 열었습니다. 저장하면 사본을 남기고 압축에 다시 넣습니다.")
+                tf!("「{short}」을 열었습니다. 저장하면 사본을 남기고 압축에 다시 넣습니다.", "Opened “{short}”. When you save it, a copy is kept and the archive is updated.")
             });
         }
-        Err(e) => ops::failed(h, "열지 못했습니다", &e),
+        Err(e) => ops::failed(h, t("열지 못했습니다", "Could not open"), &e),
     }
 }
 
@@ -660,12 +669,12 @@ fn watch_files(h: HWND, last: bool) {
                 _ => continue,
             },
             Err(e) => {
-                status(h, &format!("「{short}」의 사본을 남기지 못했습니다 — {e}"));
+                status(h, &tf!("「{short}」의 사본을 남기지 못했습니다 — {e}", "Could not keep a copy of “{short}” — {e}"));
                 continue;
             }
         };
         if with(|s| s.read_only.is_some()) {
-            status(h, &format!("고친 「{short}」을 「고친 사본」 폴더에 두었습니다. 이 압축에는 다시 넣을 수 없습니다."));
+            status(h, &tf!("고친 「{short}」을 「{}」 폴더에 두었습니다. 이 압축에는 다시 넣을 수 없습니다.", "The edited “{short}” is in the “{}” folder. It cannot be put back into this archive.", watch::copies_name()));
             continue;
         }
         let mut inputs = write::collect(&[copy.clone()], &mut Vec::new());
@@ -679,9 +688,9 @@ fn watch_files(h: HWND, last: bool) {
             s.opened[i].retry = (!asked).then(|| Instant::now() + Duration::from_secs(5));
         });
         status(h, &match r {
-            Ok(()) => format!("고친 「{short}」을 압축에 다시 넣었습니다({}). 사본도 남겼습니다.", time_text(SystemTime::now())),
-            Err(_) if asked => format!("「{short}」의 사본은 남겼지만 압축에는 넣지 않았습니다. 창을 닫을 때 다시 묻습니다."),
-            Err(e) => format!("「{short}」의 사본은 남겼지만 압축에는 넣지 못했습니다. 다시 해 봅니다 — {e}"),
+            Ok(()) => tf!("고친 「{short}」을 압축에 다시 넣었습니다({}). 사본도 남겼습니다.", "Put the edited “{short}” back into the archive ({}). A copy was kept too.", time_text(SystemTime::now())),
+            Err(_) if asked => tf!("「{short}」의 사본은 남겼지만 압축에는 넣지 않았습니다. 창을 닫을 때 다시 묻습니다.", "Kept a copy of “{short}” but did not add it to the archive. You will be asked again when you close the window."),
+            Err(e) => tf!("「{short}」의 사본은 남겼지만 압축에는 넣지 못했습니다. 다시 해 봅니다 — {e}", "Kept a copy of “{short}” but could not add it to the archive. Trying again — {e}"),
         });
     }
 }
@@ -695,14 +704,24 @@ fn may_close(h: HWND) -> bool {
         (f(&|o| o.in_use()), f(&|o| o.unsaved.is_some()))
     });
     if !busy.is_empty() {
-        let text = format!("「{}」이 다른 프로그램에 아직 열려 있습니다.\r\n지금 닫으면 그 뒤에 저장한 내용은 압축에 들어가지 않습니다. 그 내용은 다품집을 다시 켤 때 「고친 사본」 폴더에 옮겨 둡니다.", busy.join("」, 「"));
-        if ui::ask(h, "아직 열려 있습니다", &text, &["돌아가기", "그래도 닫기"]) != Some(1) {
+        let text = tf!(
+            "「{}」이 다른 프로그램에 아직 열려 있습니다.\r\n지금 닫으면 그 뒤에 저장한 내용은 압축에 들어가지 않습니다. 그 내용은 다품집을 다시 켤 때 「{}」 폴더에 옮겨 둡니다.",
+            "Still open in another program: “{}”\r\nIf you close now, anything saved after this will not go into the archive. It will be moved to the “{}” folder the next time DapumZip starts.",
+            busy.join(t("」, 「", "”, “")),
+            watch::copies_name(),
+        );
+        if ui::ask(h, t("아직 열려 있습니다", "Still open"), &text, &[t("돌아가기", "Go back"), t("그래도 닫기", "Close anyway")]) != Some(1) {
             return false;
         }
     }
     if !failed.is_empty() {
-        let text = format!("고친 「{}」을 압축에 넣지 못했습니다.\r\n내용은 「고친 사본」 폴더에 있습니다.", failed.join("」, 「"));
-        if ui::ask(h, "압축에 넣지 못했습니다", &text, &["돌아가기", "사본만 두고 닫기"]) != Some(1) {
+        let text = tf!(
+            "고친 「{}」을 압축에 넣지 못했습니다.\r\n내용은 「{}」 폴더에 있습니다.",
+            "Could not put these edited files into the archive: “{}”\r\nThe edits are in the “{}” folder.",
+            failed.join(t("」, 「", "”, “")),
+            watch::copies_name(),
+        );
+        if ui::ask(h, t("압축에 넣지 못했습니다", "Could not add to the archive"), &text, &[t("돌아가기", "Go back"), t("사본만 두고 닫기", "Close, keep the copy")]) != Some(1) {
             return false;
         }
     }
@@ -738,9 +757,9 @@ fn dropped(h: HWND, files: Vec<PathBuf>) {
     let archive = files.len() == 1 && ui::is_archive(&files[0]);
     if open && writable {
         let n = files.len();
-        let what = if n == 1 { format!("「{}」", file_name(&files[0])) } else { format!("파일 {n}개") };
-        let last = if archive { "이 압축 열기" } else { "따로 압축" };
-        match ui::ask(h, "끌어다 놓은 파일", &format!("{what}를 어떻게 할까요?"), &["지금 압축에 추가", last, "취소"]) {
+        let what = if n == 1 { tf!("「{}」", "“{}”", file_name(&files[0])) } else { tf!("파일 {n}개", "{n} files") };
+        let last = if archive { t("이 압축 열기", "Open this archive") } else { t("따로 압축", "New archive") };
+        match ui::ask(h, t("끌어다 놓은 파일", "Dropped files"), &tf!("{what}를 어떻게 할까요?", "What should be done with {what}?"), &[t("지금 압축에 추가", "Add to this archive"), last, t("취소", "Cancel")]) {
             Some(0) => return add_files(h, &files),
             Some(1) => {}
             _ => return,
@@ -755,7 +774,7 @@ fn dropped(h: HWND, files: Vec<PathBuf>) {
 
 fn new_archive(h: HWND, files: &[PathBuf]) {
     if let Some(p) = ops::create(h, files, false) {
-        status(h, &format!("{} 를 만들었습니다.", p.display()));
+        status(h, &tf!("{} 를 만들었습니다.", "Created {}", p.display()));
         ui::reveal(&p);
     }
 }
@@ -788,22 +807,22 @@ fn popup(h: HWND, under: Option<i32>, items: &[(&str, i32)]) -> i32 {
 fn command(h: HWND, id: i32) {
     match id {
         OPEN => {
-            if let Some(p) = ui::pick(h, ui::Pick::Archive, "압축 파일 열기", None).pop() {
+            if let Some(p) = ui::pick(h, ui::Pick::Archive, t("압축 파일 열기", "Open archive"), None).pop() {
                 open_archive(h, &p);
             }
         }
         NEW => {
-            let id = popup(h, Some(NEW), &[("파일을 골라 압축…", PICK_FILES), ("폴더를 골라 압축…", PICK_FOLDER)]);
+            let id = popup(h, Some(NEW), &[(t("파일을 골라 압축…", "Choose files…"), PICK_FILES), (t("폴더를 골라 압축…", "Choose a folder…"), PICK_FOLDER)]);
             let what = match id {
                 PICK_FILES => ui::Pick::Files,
                 PICK_FOLDER => ui::Pick::Folder,
                 _ => return,
             };
-            new_archive(h, &ui::pick(h, what, "압축할 것 고르기", None));
+            new_archive(h, &ui::pick(h, what, t("압축할 것 고르기", "Choose what to compress"), None));
         }
         ALL => extract(h, false),
         SOME => extract(h, true),
-        ADD => add_files(h, &ui::pick(h, ui::Pick::Files, "압축에 넣을 파일", None)),
+        ADD => add_files(h, &ui::pick(h, ui::Pick::Files, t("압축에 넣을 파일", "Files to add"), None)),
         REMOVE => remove(h),
         UP => go_up(h),
         VIEW | IDOK => {
@@ -812,15 +831,17 @@ fn command(h: HWND, id: i32) {
             }
         }
         MORE => {
-            let reg = if menu::registered() { "오른쪽 클릭 메뉴 해제" } else { "오른쪽 클릭 메뉴 등록" };
+            let reg = if menu::registered() { t("오른쪽 클릭 메뉴 해제", "Remove the right-click menu") } else { t("오른쪽 클릭 메뉴 등록", "Add to the right-click menu") };
             let news = load_update();
-            let about = news.waiting(&KIT).map_or("정보…".to_string(), |v| format!("정보 — 새 버전 {v} 있음…"));
+            let about = news.waiting(&KIT).map_or(t("정보…", "About…").to_string(), |v| tf!("정보 — 새 버전 {v} 있음…", "About — version {v} available…"));
+            let copies = tf!("「{}」 폴더 열기", "Open the “{}” folder", watch::copies_name());
             let id = popup(h, Some(MORE), &[
-                ("「고친 사본」 폴더 열기", COPIES),
+                (&copies, COPIES),
                 ("", 0),
                 (reg, REGISTER),
-                ("압축 파일을 다품집으로 열기(윈도 설정)…", DEFAULT),
+                (t("압축 파일을 다품집으로 열기(윈도 설정)…", "Open archives with DapumZip (Windows settings)…"), DEFAULT),
                 ("", 0),
+                (lang::other().0, LANGUAGE),
                 (&about, ABOUT),
             ]);
             if id != 0 {
@@ -835,21 +856,22 @@ fn command(h: HWND, id: i32) {
         REGISTER => {
             if menu::registered() {
                 menu::unregister();
-                ui::tell(h, "오른쪽 클릭 메뉴", "메뉴를 해제했습니다.");
+                ui::tell(h, t("오른쪽 클릭 메뉴", "Right-click menu"), t("메뉴를 해제했습니다.", "The menu was removed."));
             } else {
                 match menu::register() {
-                    Ok(()) => ui::tell(h, "오른쪽 클릭 메뉴", "등록했습니다. 압축 파일에는 「여기에 풀기」「폴더로 풀기」, 다른 파일과 폴더에는 「zip으로 압축」「나눠서·암호로 압축」이 나옵니다.\r\n다품집 폴더를 옮기면 다시 등록해 주세요."),
-                    Err(e) => ui::tell(h, "오른쪽 클릭 메뉴", &e),
+                    Ok(()) => ui::tell(h, t("오른쪽 클릭 메뉴", "Right-click menu"), t("등록했습니다. 압축 파일에는 「여기에 풀기」「폴더로 풀기」, 다른 파일과 폴더에는 「zip으로 압축」「나눠서·암호로 압축」이 나옵니다.\r\n다품집 폴더를 옮기면 다시 등록해 주세요.", "Done. Archives now show “Extract here” and “Extract to folder”. Other files and folders show “Compress to zip” and “Compress with split or password”.\r\nIf you move the DapumZip folder, add the menu again.")),
+                    Err(e) => ui::tell(h, t("오른쪽 클릭 메뉴", "Right-click menu"), &e),
                 }
             }
         }
         DEFAULT => {
             if !menu::registered() {
-                ui::tell(h, "기본 앱", "먼저 「오른쪽 클릭 메뉴 등록」을 눌러 주세요. 등록해야 윈도 설정의 목록에 다품집이 나옵니다.");
+                ui::tell(h, t("기본 앱", "Default app"), t("먼저 「오른쪽 클릭 메뉴 등록」을 눌러 주세요. 등록해야 윈도 설정의 목록에 다품집이 나옵니다.", "First choose “Add to the right-click menu”. Windows settings will list DapumZip only after that."));
             } else {
                 ui::open(h, Path::new("ms-settings:defaultapps?registeredAppUser=DapumZip"));
             }
         }
+        LANGUAGE => switch_language(h),
         ABOUT => about_box(h),
         _ => {}
     }
@@ -858,13 +880,48 @@ fn command(h: HWND, id: i32) {
 /// 새 버전은 일을 막지 않게 제목 표시줄로만 알린다.
 fn title(h: HWND) {
     let s = with(|s| {
-        let name = if s.archive.is_some() { format!("{} — 다품집", file_name(&s.path)) } else { "다품집".into() };
+        let name = if s.archive.is_some() { format!("{} — {}", file_name(&s.path), t("다품집", "DapumZip")) } else { t("다품집", "DapumZip").into() };
         match &s.news {
-            Some(r) => format!("{name} — 새 버전 {} 있음(⋯ → 정보)", r.version),
+            Some(r) => tf!("{name} — 새 버전 {} 있음(⋯ → 정보)", "{name} — version {} available (⋯ → About)", r.version),
             None => name,
         }
     });
     ui::set_text(h, &s);
+}
+
+fn language_file() -> PathBuf {
+    watch::data_dir().join("언어.txt")
+}
+
+/// 고른 언어 `ko`·`en`. 고른 적이 없으면 비어 있고 윈도 언어를 따른다.
+pub fn load_language() -> String {
+    std::fs::read_to_string(language_file()).unwrap_or_default().trim().to_string()
+}
+
+/// 한국어와 영어를 바꾸고 적어 둔다. 오른쪽 클릭 메뉴를 등록해 두었으면 그 글도 새 언어로 고친다.
+fn switch_language(h: HWND) {
+    let to = lang::other().1;
+    lang::set(to);
+    let _ = std::fs::create_dir_all(watch::data_dir());
+    let _ = std::fs::write(language_file(), to);
+    for (ko, en, id, _) in BUTTONS {
+        ui::set_text(item(h, id), t(ko, en));
+    }
+    ui::set_text(item(h, UP), t(UP_TEXT.0, UP_TEXT.1));
+    fonts(h, ui::dpi(h));
+    reload(h);
+    if menu::registered() {
+        if let Err(e) = menu::register() {
+            ui::tell(h, t("오른쪽 클릭 메뉴", "Right-click menu"), &e);
+        }
+    }
+}
+
+fn fonts(h: HWND, dpi: u32) {
+    for id in BUTTONS.iter().map(|b| b.2).chain([UP, PATH, LIST, STATUS]) {
+        let size = if id == STATUS || id == UP { 9 } else { 10 };
+        unsafe { SendMessageW(item(h, id), WM_SETFONT, ui::font(dpi, size, false) as usize, 1) };
+    }
 }
 
 fn update_file() -> PathBuf {
@@ -886,9 +943,9 @@ fn save_update(u: &update::Saved) {
 fn about_box(h: HWND) {
     let r = about::show(h, about::About {
         app: KIT,
-        what: "압축 파일을 만들고 풀고, 그 안의 파일을 바로 고칩니다.",
+        what: t("압축 파일을 만들고 풀고, 그 안의 파일을 바로 고칩니다.", "Creates and extracts archives, and edits the files inside them."),
         license: include_str!("../../LICENSE"),
-        parts: "함께 든 부품\n\n7-Zip 26.06 — Igor Pavlov\nhttps://www.7-zip.org\nLGPL 2.1 이상, unRAR 제한 포함. zip이 아닌 형식을 풉니다. 따로 된 파일(engine\\7zz.exe)로 함께 넣었고, 자세한 조건은 engine\\7-Zip-License.txt에 있습니다.\n\nRust 부품 — aes, core_detect, crc32fast, ctr, encoding_rs, flate2, getrandom, hmac, pbkdf2, sha1, simdutf8, unicode-normalization, windows-sys, zlib-rs 등\nMIT, Apache 2.0, BSD 3-Clause, Zlib, Unicode 3.0 가운데 하나",
+        parts: t("함께 든 부품\n\n7-Zip 26.06 — Igor Pavlov\nhttps://www.7-zip.org\nLGPL 2.1 이상, unRAR 제한 포함. zip이 아닌 형식을 풉니다. 따로 된 파일(engine\\7zz.exe)로 함께 넣었고, 라이선스 전문과 소스 주소는 engine\\7-Zip-License.txt에 있습니다.\n\nRust 부품 — aes, core_detect, crc32fast, ctr, encoding_rs, flate2, getrandom, hmac, pbkdf2, sha1, simdutf8, unicode-normalization, windows-sys, zlib-rs 등\nMIT, Apache 2.0, BSD 3-Clause, Zlib, Unicode 3.0 가운데 하나", "Included components\n\n7-Zip 26.06 — Igor Pavlov\nhttps://www.7-zip.org\nLGPL 2.1 or later, with the unRAR restriction. It extracts formats other than zip. It is included as a separate file (engine\\7zz.exe); the license texts and source address are in engine\\7-Zip-License.txt.\n\nRust components — aes, core_detect, crc32fast, ctr, encoding_rs, flate2, getrandom, hmac, pbkdf2, sha1, simdutf8, unicode-normalization, windows-sys, zlib-rs and others\nEach under MIT, Apache 2.0, BSD 3-Clause, Zlib or Unicode 3.0"),
         saved: load_update(),
         found: with(|s| s.news.clone()),
     });
@@ -900,7 +957,7 @@ fn about_box(h: HWND) {
         let path = with(|s| s.archive.is_some().then(|| s.path.to_string_lossy().into_owned()));
         match update::restart(&path.iter().map(|s| s.as_str()).collect::<Vec<_>>()) {
             Ok(()) => unsafe { PostMessageW(h, WM_CLOSE, 0, 0); },
-            Err(_) => ui::tell(h, "다품집", "새 버전으로 바꿨습니다. 프로그램을 닫았다가 다시 열어 주세요."),
+            Err(_) => ui::tell(h, t("다품집", "DapumZip"), t("새 버전으로 바꿨습니다. 프로그램을 닫았다가 다시 열어 주세요.", "Updated to the new version. Please close the program and open it again.")),
         }
     }
 }
@@ -930,7 +987,7 @@ unsafe fn fill(d: &mut NMLVDISPINFOW) {
         Ok::<_, ()>(match (it.iSubItem, &row) {
             (0, _) => name,
             (1, Row::Folder { size, .. }) => size_text(*size),
-            (3, Row::Folder { count, .. }) => format!("파일 {count}개"),
+            (3, Row::Folder { count, .. }) => if english() { many(*count, "file") } else { format!("파일 {count}개") },
             (1, Row::File(i)) => size_text(s.items[*i].size),
             (2, Row::File(i)) => size_text(s.items[*i].packed),
             (3, Row::File(i)) => s.items[*i].modified.map(time_text).unwrap_or_default(),
@@ -981,9 +1038,9 @@ unsafe fn notify(h: HWND, n: &NMHDR, lp: LPARAM) -> LRESULT {
         NM_RCLICK => {
             let (open, writable) = with(|s| (s.archive.is_some(), s.read_only.is_none()));
             if open && !selected(h).is_empty() {
-                let mut m = vec![("열기", VIEW), ("선택한 것 풀기", SOME)];
+                let mut m = vec![(t("열기", "Open"), VIEW), (t("선택한 것 풀기", "Extract selected"), SOME)];
                 if writable {
-                    m.extend([("", 0), ("지우기", REMOVE)]);
+                    m.extend([("", 0), (t("지우기", "Delete"), REMOVE)]);
                 }
                 let id = popup(h, None, &m);
                 if id != 0 {
@@ -1020,10 +1077,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_DPICHANGED => {
             let r = &*(lp as *const RECT);
-            for (_, id, _) in BUTTONS.iter().copied().chain([("", UP, 0), ("", PATH, 0), ("", LIST, 0), ("", STATUS, 0)]) {
-                let size = if id == STATUS || id == UP { 9 } else { 10 };
-                SendMessageW(item(h, id), WM_SETFONT, ui::font((wp & 0xFFFF) as u32, size, false) as usize, 1);
-            }
+            fonts(h, (wp & 0xFFFF) as u32);
             SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
             0
         }
@@ -1032,7 +1086,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 let saved = watch::recover();
                 if !saved.is_empty() {
                     let names: Vec<String> = saved.iter().map(|p| file_name(p)).collect();
-                    ui::tell_list(h, "지난번에 고친 파일", "압축에 들어가지 못한 내용이 있어 「고친 사본」 폴더에 옮겨 두었습니다.", &names);
+                    ui::tell_list(h, t("지난번에 고친 파일", "Files edited last time"), &tf!("압축에 들어가지 못한 내용이 있어 「{}」 폴더에 옮겨 두었습니다.", "Some edits had not been put into the archive. They were moved to the “{}” folder.", watch::copies_name()), &names);
                 }
                 let files = with(|s| std::mem::take(&mut s.start));
                 match &files[..] {

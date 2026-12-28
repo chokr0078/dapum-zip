@@ -158,8 +158,9 @@ pub fn extract_zip(zip: &Zip, opt: &Options, prog: &Progress) -> Res<Report> {
     fs::create_dir_all(long(&opt.dest)).at(&opt.dest)?;
     if let Some(free) = util::free_space(&opt.dest) {
         if total > free {
-            return Err(Error::Unsupported(format!(
+            return Err(Error::Unsupported(crate::tf!(
                 "푼 크기({})가 디스크에 남은 공간({})보다 큽니다",
+                "The extracted size ({}) is larger than the free disk space ({})",
                 util::size_text(total),
                 util::size_text(free)
             )));
@@ -173,11 +174,11 @@ pub fn extract_zip(zip: &Zip, opt: &Options, prog: &Progress) -> Res<Report> {
     let mut placer = Placer::new(&opt.dest, opt.conflict);
     for (i, e) in zip.entries.iter().enumerate().filter(|(i, _)| chosen(*i)) {
         let Some(rel) = safe_path(relative(&e.name, &opt.strip)) else {
-            report.problems.push(format!("{}: 위험한 경로라서 풀지 않았습니다", e.name));
+            report.problems.push(crate::tf!("{}: 위험한 경로라서 풀지 않았습니다", "{}: skipped, unsafe path", e.name));
             continue;
         };
         if e.symlink {
-            report.problems.push(format!("{}: 다른 파일을 가리키는 링크라서 풀지 않았습니다", e.name));
+            report.problems.push(crate::tf!("{}: 다른 파일을 가리키는 링크라서 풀지 않았습니다", "{}: skipped, a link to another file", e.name));
         } else if e.dir {
             placer.dir(&rel)?;
         } else {
@@ -185,7 +186,7 @@ pub fn extract_zip(zip: &Zip, opt: &Options, prog: &Progress) -> Res<Report> {
                 Ok(Some(p)) => jobs.push((i, p)),
                 Ok(None) => {
                     prog.add(e.size);
-                    report.problems.push(format!("{}: 이미 있어서 건너뛰었습니다", e.name));
+                    report.problems.push(crate::tf!("{}: 이미 있어서 건너뛰었습니다", "{}: skipped, already exists", e.name));
                 }
                 Err(err) => {
                     prog.add(e.size);

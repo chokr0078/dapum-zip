@@ -1,5 +1,6 @@
 id = DapumZip
 name = 다품집
+name_en = DapumZip
 repo = chokr0078/dapum-zip
 date = 2026-12-28
 built = dapumzip.exe
