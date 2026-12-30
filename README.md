@@ -11,6 +11,12 @@
 
 쓰다가 마음에 드시면 [깃허브 저장소](https://github.com/chokr0078/dapum-zip)에서 스타(Star)를 눌러 주세요.
 
+## 받기
+
+[가장 새 버전 받기](https://github.com/chokr0078/dapum-zip/releases/latest) · [화면 사진과 자세한 설명](https://tools.chokyoungrae.com/tools/dapumzip/)
+
+**English** — DapumZip is a free archive program for Windows. Double-click a file inside a zip, edit it and save, and the change goes straight into the zip. The program is in English unless Windows is in Korean. [Download](https://github.com/chokr0078/dapum-zip/releases/latest) · [Details in English](https://tools.chokyoungrae.com/en/tools/dapumzip/)
+
 ## 쓰는 법
 
 `DapumZip.exe` 를 실행하면 창이 열립니다. 압축 파일을 끌어다 놓으면 목록이 열리고, 다른 파일이나 폴더를 놓으면 새로 압축합니다. 설치는 없고, `engine` 폴더는 실행 파일 옆에 그대로 두어야 합니다.
@@ -22,7 +28,9 @@
 | 압축 파일 | 여기에 풀기 · 폴더로 풀기 |
 | 파일·폴더 | zip으로 압축 · 나눠서·암호로 압축… |
 
-고친 사본은 `%LOCALAPPDATA%\DapumZip\고친 사본`(영어 화면이면 `Edited copies`)에 있습니다. 저절로 지우지 않습니다.
+고친 사본은 `%LOCALAPPDATA%\DapumZip\고친 사본`(영어 화면이면 `Edited copies`)에 있습니다. 저절로 지우지 않습니다. **암호를 건 압축 안의 파일을 고쳐도 사본은 암호 없이 남습니다.** 고친 것과 고치기 전 것이 모두 남으니, 남이 보면 안 되는 문서라면 고친 뒤에 사본을 지우세요.
+
+최근에 연 압축 파일 15개의 위치는 `%LOCALAPPDATA%\DapumZip\최근.txt` 에 기억합니다. 프로그램을 지울 때는 `%LOCALAPPDATA%\DapumZip` 폴더도 함께 지우세요.
 
 ## 정보와 새 버전
 
@@ -49,7 +57,7 @@
 - **SecureAge**는 `Malicious`라고만 적고 이유를 밝히지 않았습니다.
 - 개인이 만든 새 프로그램이라 받은 사람이 적고, 만든 곳을 증명하는 유료 전자 서명이 없습니다. 짐작으로 검사하는 백신은 이런 파일을 의심하곤 합니다.
 - 소스 코드를 모두 공개하니 무엇을 하는 프로그램인지 누구나 확인할 수 있습니다.
-- 이 저장소의 Releases 와 연장통(= 툴박스)에서 받은 파일에만 해당하는 말입니다. 다른 곳에서 받았다면 지우고 다시 받으세요. 백신은 끄지 마세요.
+- 이 저장소의 [Releases](https://github.com/chokr0078/dapum-zip/releases) 와 [연장통(= 툴박스)](https://tools.chokyoungrae.com/)에서 받은 파일에만 해당하는 말입니다. 다른 곳에서 받았다면 지우고 다시 받으세요. 백신은 끄지 마세요.
 
 **Antivirus warnings** — Results for version 0.1.1 on [VirusTotal](https://www.virustotal.com), checked on December 29, 2026. `DapumZip.exe`: **65 of 67 engines found nothing. Only Microsoft and SecureAge gave a warning.** No engine gave a warning about the other files. **Such a warning is a false alarm.** The program contains no virus and nothing that steals your information. **Microsoft** reported `Trojan:Win32/Wacatac.B!ml`. The `ml` stands for machine learning. It means the result is a guess based on what the file looks like. Microsoft Defender in Windows 11 found nothing when I scanned the file with it. Even so, Windows may block the download on some computers. **SecureAge** reported only `Malicious` and gave no reason. It is a new program by one person, so few people have downloaded it, and it has no paid digital signature to prove who made it. Engines that rely on guesses often suspect such files. All of the source code is public, so anyone can check what the program does. This applies only to files from this repository's Releases page or the Toolbox (= Yeonjangtong) site. Please keep your antivirus on.
 
